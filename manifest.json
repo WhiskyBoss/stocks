@@ -1,6 +1,6 @@
 {
-  "name": "Fly's Stock Market · 台股即時看板",
-  "short_name": "Fly Stocks",
+  "name": "Da Best Stock Market Info",
+  "short_name": "Da Best Stocks",
   "description": "Real-time Taiwan stock dashboard with bid/ask, alerts, and portfolio tracking.",
   "start_url": "./",
   "scope": "./",
