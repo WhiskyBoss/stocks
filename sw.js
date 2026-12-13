@@ -3,7 +3,7 @@
  *   - app shell (index.html, manifest, sw): network-first, fall back to cache
  *   - everything else (incl. TWSE / Yahoo): network only (always fresh quotes)
  */
-const CACHE_NAME = 'fly-stocks-v1';
+const CACHE_NAME = 'fly-stocks-v2';
 const APP_SHELL = ['./', './index.html', './manifest.json'];
 
 self.addEventListener('install', evt => {
