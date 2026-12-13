@@ -750,16 +750,17 @@ main{
    ============================================================ */
 .card-actions{
   position:absolute;top:6px;right:6px;
-  display:flex;gap:2px;
-  opacity:0;transition:opacity .15s;
+  display:flex;gap:4px;
+  opacity:.85;transition:opacity .15s;
 }
-.card:hover .card-actions{opacity:.7}
+.card:hover .card-actions{opacity:1}
 .card-actions:hover{opacity:1!important}
 .ca-btn{
-  background:none;border:none;
+  background:var(--surface2);border:1px solid var(--border);
   color:var(--text-dim);
-  font-size:13px;cursor:pointer;
-  padding:2px 6px;border-radius:4px;line-height:1;
+  font-size:14px;cursor:pointer;
+  min-width:32px;min-height:32px;
+  padding:6px 8px;border-radius:6px;line-height:1;
   transition:color .15s,background .15s;
 }
 .ca-btn:hover{background:var(--surface3);color:var(--blue)}
@@ -1058,6 +1059,39 @@ body.light .consent-mask{background:rgba(80,90,105,.78)}
   transition:all .3s;pointer-events:none;
 }
 .toast.show{opacity:1;transform:translateY(0)}
+.toast .toast-action{
+  background:none;border:1px solid var(--border2);color:var(--blue);
+  font-family:var(--mono);font-size:12px;cursor:pointer;
+  margin-left:12px;padding:4px 10px;border-radius:5px;min-height:28px;
+}
+.quote-date{font-family:var(--mono);font-size:11px;color:var(--amber);white-space:nowrap}
+.index-row{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.index-card{
+  flex:1 1 260px;background:var(--surface2);border:1px solid var(--border);
+  border-radius:10px;padding:12px 16px;font-family:var(--mono);
+}
+.index-card.up{border-color:rgba(255,45,94,.35)}
+.index-card.dn{border-color:rgba(0,232,122,.35)}
+.index-name{font-size:12px;color:var(--text-dim);letter-spacing:1px}
+.index-val{font-size:26px;font-weight:700;color:var(--text-hi);margin:2px 0}
+.index-card.up .index-val,.index-card.up .index-chg{color:var(--red)}
+.index-card.dn .index-val,.index-card.dn .index-chg{color:var(--green)}
+.index-chg{font-size:13px}
+.index-meta{font-size:10px;color:var(--text-mute);margin-top:4px}
+.browse-banner{
+  display:none;background:var(--surface2);border:1px solid var(--amber);
+  color:var(--amber);font-family:var(--mono);font-size:12px;
+  padding:9px 14px;border-radius:8px;margin-bottom:12px;
+}
+.browse-banner.show{display:block}
+.intl-src{color:var(--text-mute);font-size:10px;align-self:center}
+.intl-date{color:var(--text-mute);font-size:9px}
+.chart-readout{
+  font-family:var(--mono);font-size:12px;color:var(--text);
+  min-height:18px;margin-bottom:6px;
+}
+.chart-cross{stroke:var(--text-dim);stroke-width:1;stroke-dasharray:3,3;opacity:.8}
+.chart-dot{fill:var(--amber);stroke:var(--surface);stroke-width:1.5}
 .toast.ok{border-color:rgba(0,232,122,.3);color:var(--green)}
 .toast.err{border-color:rgba(255,45,94,.3);color:var(--red)}
 </style>
@@ -1074,6 +1108,7 @@ body.light .consent-mask{background:rgba(80,90,105,.78)}
       <div class="pulse-dot" id="pulseDot"></div>
       <span id="statusText">檢查中</span>
     </div>
+    <span class="quote-date" id="quoteDate" title="行情資料日期（TWSE MIS）"></span>
 
     <div class="clock" id="clock">--:--:--</div>
 
@@ -1099,7 +1134,7 @@ body.light .consent-mask{background:rgba(80,90,105,.78)}
     </div>
 
     <div class="refresh-wrap">
-      <span id="countdown">10</span>s
+      <span id="countdown">10</span><span id="countdownUnit">s</span>
       <button class="refresh-btn" id="refreshBtn" onclick="manualRefresh()">⟳ 更新</button>
     </div>
   </div>
@@ -1126,6 +1161,9 @@ body.light .consent-mask{background:rgba(80,90,105,.78)}
     <span style="color:var(--text-mute);font-size:11px" id="modeHint"></span>
   </div>
 
+  <!-- Market indices: 加權 / 櫃買 -->
+  <div class="index-row" id="indexRow"></div>
+
   <div class="stats-row" id="statsRow">
     <div class="stat-chip"><span class="sc-label">載入中</span></div>
   </div>
@@ -1150,6 +1188,7 @@ body.light .consent-mask{background:rgba(80,90,105,.78)}
     <span class="hint" id="sectionHint"></span>
   </div>
 
+  <div class="browse-banner" id="browseBanner"></div>
   <div id="grid" class="stock-grid"></div>
 </main>
 
@@ -1218,6 +1257,7 @@ body.light .consent-mask{background:rgba(80,90,105,.78)}
       <button class="modal-x" onclick="closeChart()">✕</button>
     </div>
     <div class="modal-body">
+      <div class="chart-readout" id="chartReadout"></div>
       <div class="chart-svg-wrap" id="chartSvgWrap"></div>
       <div class="chart-stats" id="chartStats"></div>
     </div>
@@ -1254,8 +1294,9 @@ body.light .consent-mask{background:rgba(80,90,105,.78)}
     </span>
   </div>
   <div class="foot-meta">
-    Fly's Stock Market &nbsp;·&nbsp; 資料來源：TWSE MIS
-    &nbsp;·&nbsp; 最後更新：<span id="lastUpdate">--</span>
+    Fly's Stock Market &nbsp;·&nbsp; 資料來源：TWSE MIS（延遲報價）／國際指數：Yahoo Finance
+    &nbsp;·&nbsp; 行情時間：<span id="quoteTime">--</span>
+    &nbsp;·&nbsp; 抓取時間：<span id="lastUpdate">--</span>
     <button class="reopen-disclaimer" onclick="showConsent(true)">重新查看免責聲明</button>
   </div>
 </div>
@@ -1689,7 +1730,7 @@ const STOCK_DB = {
   '2031':{n:'新光鋼',c:'鋼鐵',e:'tse'},
 
   /* ───── 水泥 ───── */
-  '1101':{n:'台灣水泥',c:'水泥',e:'tse'},
+  '1101':{n:'台泥',c:'水泥',e:'tse'},
   '1102':{n:'亞洲水泥',c:'水泥',e:'tse'},
   '1103':{n:'嘉新',c:'水泥',e:'tse'},
   '1104':{n:'環泥',c:'水泥',e:'tse'},
@@ -1880,6 +1921,18 @@ const CAT_ORDER = [
   '生技','環保','觀光','零售','消費電子','軟體','電子通路','服務'
 ];
 
+/* 搜尋別名：舊名 / 常見簡稱 → 代號（搜尋時一併比對） */
+const STOCK_ALIASES = {
+  '1101':['台灣水泥'], '2330':['台積','台灣積體電路'], '2317':['鴻海精密'],
+  '2412':['中華電信'], '2882':['國泰金控'], '2881':['富邦金控'],
+  '2886':['兆豐金控'], '2891':['中信金控','中國信託'], '2884':['玉山金控'],
+  '0050':['台灣50','台50'], '0056':['高股息'], '2603':['長榮海運'],
+  '2609':['陽明海運'], '2615':['萬海航運'], '2308':['台達'],
+  '3711':['日月光投控','日月光'], '2002':['中鋼','中國鋼鐵'],
+  '1301':['台塑'], '1216':['統一企業'], '2207':['和泰汽車'],
+  '3008':['大立光電'], '2395':['研華科技'], '3045':['台灣大哥大'],
+};
+
 /* ============================================================
    DEFAULT WATCHLIST
    ============================================================ */
@@ -1913,6 +1966,10 @@ let dragSrcCode  = null;
 let histDate     = null;     // TW date (YYYY-MM-DD) the current history belongs to
 let mktPhase     = null;     // 'open' | 'closed' — for detecting session transitions
 let closeBackfillDone = false; // guards the one-shot full intraday backfill after close
+let quoteInfo   = null;  // {date:'YYYY-MM-DD', time:'HH:MM:SS'} latest MIS quote stamp
+let indexData   = {};    // 't00'|'o00' → MIS item （加權/櫃買指數）
+let browseAllFetching = false; // fetching quotes for every DB stock (browse sort)
+let browseAllDone = false;     // a full browse fetch pass has completed
 
 const REFRESH_OPEN  = 10;   // seconds, market open
 const REFRESH_CLOSE = 10;   // seconds, market closed
@@ -2001,8 +2058,7 @@ function fmtQty(v){
   const n=parseInt(v);
   if(isNaN(n))return '--';
   if(n>=10000)return (n/10000).toFixed(1)+'萬';
-  if(n>=1000)return (n/1000).toFixed(1)+'K';
-  return String(n);
+  return n.toLocaleString();
 }
 function clsOf(chg){
   if(chg===null||chg===undefined)return 'flat';
@@ -2019,6 +2075,43 @@ function pct(chg,base){
 function signFmt(n){
   if(n===null||n===undefined||isNaN(n))return '--';
   return (n>=0?'+':'')+n.toFixed(2);
+}
+
+/* MIS quote stamp: item.d = 'YYYYMMDD', item.t = 'HH:MM:SS', tlong = epoch ms.
+   Returns {date:'YYYY-MM-DD', time} or null — never fabricates a date. */
+function misQuoteStamp(item){
+  if(!item) return null;
+  let date=null;
+  if(/^\d{8}$/.test(item.d||'')){
+    date=`${item.d.slice(0,4)}-${item.d.slice(4,6)}-${item.d.slice(6,8)}`;
+  }else if(item.tlong){
+    const tw=new Date(new Date(+item.tlong).toLocaleString('en-US',{timeZone:'Asia/Taipei'}));
+    if(!isNaN(tw)) date=`${tw.getFullYear()}-${String(tw.getMonth()+1).padStart(2,'0')}-${String(tw.getDate()).padStart(2,'0')}`;
+  }
+  if(!date) return null;
+  return {date, time:(item.t||'').slice(0,8)};
+}
+function updateQuoteInfo(items){
+  let best=null;
+  (items||[]).forEach(it=>{
+    const st=misQuoteStamp(it);
+    if(st && (!best || st.date>best.date || (st.date===best.date && st.time>best.time))) best=st;
+  });
+  if(best && (!quoteInfo || best.date>quoteInfo.date ||
+     (best.date===quoteInfo.date && best.time>=quoteInfo.time))){
+    quoteInfo=best;
+    renderQuoteDate();
+  }
+}
+function renderQuoteDate(){
+  const el=document.getElementById('quoteDate');
+  const foot=document.getElementById('quoteTime');
+  if(!quoteInfo){ if(el)el.textContent=''; if(foot)foot.textContent='--'; return; }
+  const open=isMktOpen() && quoteInfo.date===twDateStr();
+  if(el) el.textContent = open
+    ? `行情 ${quoteInfo.date} ${quoteInfo.time}`
+    : `行情 ${quoteInfo.date} 收盤`;
+  if(foot) foot.textContent = `${quoteInfo.date} ${quoteInfo.time}`.trim();
 }
 
 /* Split underscore-separated string of 5 values from TWSE */
@@ -2047,12 +2140,20 @@ function getCurPrice(d){
 /* ============================================================
    TOAST
    ============================================================ */
-function toast(msg,type=''){
+function toast(msg,type='',actionLabel,actionFn){
   const el=document.getElementById('toast');
   el.textContent=msg;
   el.className='toast show '+(type||'');
+  el.style.pointerEvents = actionLabel ? 'auto' : 'none';
+  if(actionLabel && actionFn){
+    const btn=document.createElement('button');
+    btn.className='toast-action';
+    btn.textContent=actionLabel;
+    btn.onclick=()=>{ el.className='toast'; el.style.pointerEvents='none'; actionFn(); };
+    el.appendChild(btn);
+  }
   clearTimeout(el._t);
-  el._t=setTimeout(()=>el.className='toast',2400);
+  el._t=setTimeout(()=>{ el.className='toast'; el.style.pointerEvents='none'; }, actionLabel?6000:2400);
 }
 
 /* ============================================================
@@ -2161,7 +2262,11 @@ function loadWatch(){
     const s=localStorage.getItem('twmkt_v3');
     if(s){
       const arr=JSON.parse(s);
-      if(Array.isArray(arr)&&arr.length){watchlist=arr;return;}
+      if(Array.isArray(arr)&&arr.length){
+        // Drop codes not in the database (e.g. fake codes added by older versions)
+        const valid=arr.filter(c=>STOCK_DB[c]);
+        if(valid.length){watchlist=valid;return;}
+      }
     }
   }catch(_){}
   watchlist=[...DEFAULT_WATCH];
@@ -2412,8 +2517,10 @@ async function doRefresh(){
       renderBrowseGrid();
     }
     renderTicker();
+    updateQuoteInfo(results);
     document.getElementById('lastUpdate').textContent=fmtTime();
   }
+  fetchIndex();
 
   isRefreshing=false;
   setTimeout(()=>document.getElementById('refreshBtn').classList.remove('spinning'),300);
@@ -2446,6 +2553,12 @@ function searchMatch(q){
     if(nameL===qLower) score=Math.max(score,95);
     else if(nameL.startsWith(qLower)) score=Math.max(score,70);
     else if(nameL.includes(qLower)) score=Math.max(score,30);
+    (STOCK_ALIASES[code]||[]).forEach(a=>{
+      const aL=a.toLowerCase();
+      if(aL===qLower) score=Math.max(score,95);
+      else if(aL.startsWith(qLower)) score=Math.max(score,70);
+      else if(aL.includes(qLower)) score=Math.max(score,30);
+    });
     if(score>0)results.push({code,info,score});
   }
   results.sort((a,b)=>b.score-a.score);
@@ -2459,7 +2572,7 @@ function onSearchInput(){
   const matches=searchMatch(q);
   const dd=document.getElementById('searchDD');
   if(!matches.length){
-    dd.innerHTML=`<div class="sd-empty">無符合「${esc(q)}」的股票，按 Enter 直接加入代號</div>`;
+    dd.innerHTML=`<div class="sd-empty">無符合「${esc(q)}」的股票（僅能加入資料庫內的代號）</div>`;
     dd.classList.add('show');
     return;
   }
@@ -2523,54 +2636,72 @@ async function pickSearch(code){
 
 async function addRawCode(raw){
   const code=raw.replace(/[^0-9A-Za-z]/g,'').toUpperCase();
-  if(!code){toast('代號格式有誤','err');return;}
+  if(!code || !STOCK_DB[code]){
+    toast(`查無代號「${raw.trim()}」，僅能加入資料庫內的股票`,'err');
+    return;
+  }
   document.getElementById('searchInput').value='';
   hideSearchDD();
   await addToWatch(code);
 }
 
 async function addToWatch(code){
+  if(!STOCK_DB[code]){
+    toast(`查無代號「${code}」，僅能加入資料庫內的股票`,'err');
+    return;
+  }
   if(watchlist.includes(code)){
     toast(`${code} 已在自選清單中`,'err');
     return;
   }
-  // Ensure exists in STOCK_DB (so we know the exchange & name)
-  if(!STOCK_DB[code]){
-    STOCK_DB[code]={n:code,c:'自選',e:'tse'};
-  }
   watchlist.push(code);
   saveWatch();
 
-  if(mode==='watch'){
-    renderTabs();
-    renderGrid();
-  }else{
-    renderGrid(); // browse mode highlights it
+  // If a category filter would hide the new stock, switch back to 全部
+  let switched=false;
+  if(mode==='watch' && activeCat!=='全部' && getCategoryFor(code)!==activeCat){
+    activeCat='全部'; switched=true;
   }
+  renderTabs();
+  renderGrid();
+  renderStats();
 
   // Fetch immediately
   const data=await fetchTWSE([code]);
   if(data&&data.length){
     cache[code]=data[0];
-    if(data[0].n && STOCK_DB[code].n===code) STOCK_DB[code].n=data[0].n;
+    updateQuoteInfo(data);
+    const p=getCurPrice(data[0]);
+    if(p!==null) recordHistory(code,p);
   }
-  if(mode==='watch'){
-    renderGrid();
-    renderStats();
-  }
+  renderGrid();
+  renderStats();
   renderTicker();
-  toast(`已加入 ${STOCK_DB[code].n}`,'ok');
+  toast(`已加入 ${STOCK_DB[code].n}${switched?'（已切換至「全部」顯示）':''}`,'ok');
+  // Backfill today's intraday series so the sparkline isn't empty
+  backfillIntraday(code).then(ok=>{
+    if(ok && mode==='watch') renderGrid();
+  }).catch(()=>{});
 }
 
 function removeStock(code,ev){
   if(ev)ev.stopPropagation();
-  watchlist=watchlist.filter(c=>c!==code);
+  const idx=watchlist.indexOf(code);
+  if(idx<0) return;
+  watchlist.splice(idx,1);
   saveWatch();
   renderTabs();
   renderGrid();
   renderStats();
   renderTicker();
-  toast(`已移除 ${STOCK_DB[code]?.n||code}`);
+  toast(`已移除 ${STOCK_DB[code]?.n||code}`,'','復原',()=>{
+    if(!watchlist.includes(code)){
+      watchlist.splice(Math.min(idx,watchlist.length),0,code);
+      saveWatch();
+      renderTabs(); renderGrid(); renderStats(); renderTicker();
+      toast(`已復原 ${STOCK_DB[code]?.n||code}`,'ok');
+    }
+  });
 }
 
 /* ============================================================
@@ -2583,9 +2714,11 @@ function setMode(m){
   document.getElementById('modeBrowse').classList.toggle('active',m==='browse');
   document.getElementById('modeHint').textContent=
     m==='watch' ? '顯示自選清單即時行情'
-                : '瀏覽完整股票資料庫，點擊即可加入自選';
+                : `瀏覽常用股票資料庫（${Object.keys(STOCK_DB).length} 檔），點擊即可加入自選`;
   renderTabs();
+  renderStats();
   renderGrid();
+  if(m==='browse' && sortMode!=='manual') fetchAllBrowseQuotes();
   // (browse-mode initial fetches are triggered by the IntersectionObserver
   //  that setupBrowseObserver attaches inside renderBrowseGrid)
 }
@@ -2654,7 +2787,9 @@ function renderStats(){
     const pv=pct(p-y,y);
     if(pv!==null){sumPct+=pv;cnt++;}
   });
-  const fl=total-up-dn;
+  // Only priced stocks count toward up/down/flat; unpriced/loading are excluded
+  const fl=cnt-up-dn;
+  const unpriced=total-cnt;
   const avg=cnt?(sumPct/cnt).toFixed(2):'--';
   const avgCls=cnt&&sumPct>=0?'up':(cnt?'dn':'amber');
 
@@ -2684,10 +2819,11 @@ function renderStats(){
 
   document.getElementById('statsRow').innerHTML=`
     <div class="stat-chip"><span class="sc-label">追蹤</span><span class="sc-val">${total} 檔</span></div>
-    <div class="stat-chip"><span class="sc-label">上漲</span><span class="sc-val up">▲ ${up}</span></div>
-    <div class="stat-chip"><span class="sc-label">下跌</span><span class="sc-val dn">▼ ${dn}</span></div>
-    <div class="stat-chip"><span class="sc-label">持平</span><span class="sc-val amber">– ${fl}</span></div>
-    <div class="stat-chip"><span class="sc-label">平均漲幅</span><span class="sc-val ${avgCls}">${cnt?(sumPct>=0?'+':'')+avg+'%':'--'}</span></div>
+    <div class="stat-chip"><span class="sc-label">上漲</span><span class="sc-val up">▲ ${cnt?up:'--'}</span></div>
+    <div class="stat-chip"><span class="sc-label">下跌</span><span class="sc-val dn">▼ ${cnt?dn:'--'}</span></div>
+    <div class="stat-chip"><span class="sc-label">持平</span><span class="sc-val amber">– ${cnt?fl:'--'}</span></div>
+    ${unpriced?`<div class="stat-chip"><span class="sc-label">無報價</span><span class="sc-val">${unpriced}</span></div>`:''}
+    <div class="stat-chip"><span class="sc-label">平均漲跌幅</span><span class="sc-val ${avgCls}">${cnt?(sumPct>=0?'+':'')+avg+'%':'--'}</span></div>
     ${portfolioStr}
   `;
 }
@@ -2805,18 +2941,31 @@ function renderBrowseGrid(){
   // Apply sort
   if(sortMode === 'gainers')      items.sort((a,b)=>(b.pctv ?? -Infinity)-(a.pctv ?? -Infinity));
   else if(sortMode === 'losers')  items.sort((a,b)=>(a.pctv ??  Infinity)-(b.pctv ??  Infinity));
-  else if(sortMode === 'absmove') items.sort((a,b)=>Math.abs(b.pctv ?? 0)-Math.abs(a.pctv ?? 0));
-  else if(sortMode === 'vol')     items.sort((a,b)=>b.v - a.v);
+  else if(sortMode === 'absmove') items.sort((a,b)=>(b.pctv===null?-1:Math.abs(b.pctv))-(a.pctv===null?-1:Math.abs(a.pctv)));
+  else if(sortMode === 'vol')     items.sort((a,b)=>(b.p===null?-1:b.v)-(a.p===null?-1:a.v));
   else                            items.sort((a,b)=>a.code.localeCompare(b.code));  // manual → by code
 
   const sortLbls = {manual:'按代號',gainers:'漲幅排序',losers:'跌幅排序',absmove:'波動排序',vol:'量排序'};
   document.getElementById('sectionTitle').querySelector('span').textContent=
-    `${activeCat==='全部'?'全部股票':activeCat} · ${items.length} 檔`;
+    `${activeCat==='全部'?'常用股票':activeCat} · ${items.length} 檔`;
   document.getElementById('sectionHint').textContent=
     `${sortLbls[sortMode]||'按代號'} · 點擊加入自選`;
 
   // Show sort row in browse mode too
   document.getElementById('sortRow').style.display = '';
+
+  // Honesty banner: ranking only covers priced stocks
+  const banner=document.getElementById('browseBanner');
+  const priced=items.filter(it=>it.p!==null).length;
+  if(sortMode!=='manual' && priced<items.length){
+    banner.textContent = browseAllFetching
+      ? `⏳ 正在載入全部報價…（已取得 ${priced}/${items.length} 檔）排名將於載入完成後更新`
+      : `⚠ 僅 ${priced}/${items.length} 檔有報價，排名僅含已報價股票，未報價者排在最後`;
+    banner.classList.add('show');
+  }else{
+    banner.classList.remove('show');
+    banner.textContent='';
+  }
 
   document.getElementById('grid').className='browse-grid';
   if(!items.length){
@@ -2829,7 +2978,7 @@ function renderBrowseGrid(){
     const inList = watchlist.includes(c);
     let priceHTML, chgHTML;
     if(it.p === null){
-      priceHTML = `<span class="bi-price none">--</span>`;
+      priceHTML = `<span class="bi-price none">無報價</span>`;
       chgHTML   = `<span class="bi-chg none">--</span>`;
     }else{
       const cls = it.chg===null?'flat':(it.chg>0?'up':it.chg<0?'dn':'flat');
@@ -2948,12 +3097,86 @@ function scheduleBrowseFetch(){
         }
       }
     }
-    if(any && mode === 'browse'){
-      renderBrowseGrid();
-      setupBrowseObserver();  // re-attach observer to fresh DOM
+    if(any){
+      updateQuoteInfo(Object.values(cache));
+      if(mode === 'browse'){
+        renderBrowseGrid();
+        setupBrowseObserver();  // re-attach observer to fresh DOM
+      }
     }
     if(browseFetchQ.size) scheduleBrowseFetch();  // chain next batch
   }, 150);
+}
+
+/* Fetch quotes for every database stock (browse-mode ranking).
+   Sequential 25-code batches via the existing MIS/proxy path;
+   progress is shown in the browse banner. Codes already cached
+   are skipped, so repeat sorts are cheap. */
+async function fetchAllBrowseQuotes(){
+  if(browseAllFetching) return;
+  const missing=Object.keys(STOCK_DB).filter(c=>!cache[c]);
+  if(!missing.length){ browseAllDone=true; if(mode==='browse') renderBrowseGrid(); return; }
+  browseAllFetching=true;
+  if(mode==='browse') renderBrowseGrid();
+  const BATCH=25;
+  for(let i=0;i<missing.length;i+=BATCH){
+    const batch=missing.slice(i,i+BATCH);
+    let data=await fetchTWSE(batch);
+    const got=new Set((data||[]).map(r=>r.c));
+    const miss=batch.filter(c=>!got.has(c));
+    if(miss.length){
+      const swapped=miss.map(c=>`${STOCK_DB[c]?.e==='otc'?'tse':'otc'}_${c}.tw`);
+      const data2=await fetchTWSEItems(swapped);
+      if(data2){
+        data2.forEach(item=>{ if(STOCK_DB[item.c]) STOCK_DB[item.c].e=(STOCK_DB[item.c].e==='otc'?'tse':'otc'); });
+        data=[...(data||[]),...data2];
+      }
+    }
+    (data||[]).forEach(item=>{ cache[item.c]=item; });
+    if(data&&data.length) updateQuoteInfo(data);
+    if(mode==='browse' && (i/BATCH)%4===3) renderBrowseGrid(); // progress, throttled
+  }
+  browseAllFetching=false;
+  browseAllDone=true;
+  if(mode==='browse') renderBrowseGrid();
+}
+
+/* ============================================================
+   MARKET INDEX HEADER （加權 t00 / 櫃買 o00)
+   ============================================================ */
+async function fetchIndex(){
+  try{
+    const data=await fetchTWSEItems(['tse_t00.tw','otc_o00.tw']);
+    if(data&&data.length){
+      data.forEach(it=>{ indexData[it.c]=it; });
+      updateQuoteInfo(data);
+    }
+  }catch(_){}
+  renderIndex();
+}
+function indexCardHTML(code,label){
+  const d=indexData[code];
+  if(!d){
+    return `<div class="index-card"><div class="index-name">${label}</div>
+      <div class="index-val">--</div><div class="index-meta">指數資料載入中／暫無資料</div></div>`;
+  }
+  const p=fp(d.z), y=fp(d.y);
+  const chg=(p!==null&&y!==null)?+(p-y).toFixed(2):null;
+  const pctv=pct(chg,y);
+  const cls=clsOf(chg);
+  const st=misQuoteStamp(d);
+  const amt=fp(d.m); // MIS 'm' for indices: 成交金額（十萬元）→ 億 = m/1000
+  return `<div class="index-card ${cls}">
+    <div class="index-name">${label}</div>
+    <div class="index-val">${p!==null?p.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):'--'}</div>
+    <div class="index-chg">${arrowOf(chg)} ${chg!==null?signFmt(chg):'--'}（${pctv!==null?(pctv>=0?'+':'')+pctv.toFixed(2)+'%':'--'}）</div>
+    <div class="index-meta">${amt!==null?`成交金額 ${(amt/1000).toLocaleString(undefined,{maximumFractionDigits:0})} 億 · `:''}${st?`行情 ${st.date} ${st.time}`:'行情時間 --'}</div>
+  </div>`;
+}
+function renderIndex(){
+  const el=document.getElementById('indexRow');
+  if(!el) return;
+  el.innerHTML=indexCardHTML('t00','加權指數 TAIEX')+indexCardHTML('o00','櫃買指數 OTC');
 }
 
 /* ============================================================
@@ -3124,19 +3347,19 @@ function cardHTML(code){
     <div class="ohlc">
       <div class="ohlc-cell"><span class="ohlc-lbl">昨收</span><span class="ohlc-val">${y!==null?y.toFixed(2):'--'}</span></div>
       <div class="ohlc-cell"><span class="ohlc-lbl">開盤</span><span class="ohlc-val">${o!==null?o.toFixed(2):'--'}</span></div>
-      <div class="ohlc-cell"><span class="ohlc-lbl">最高</span><span class="ohlc-val up">${hi!==null?hi.toFixed(2):'--'}</span></div>
-      <div class="ohlc-cell"><span class="ohlc-lbl">最低</span><span class="ohlc-val dn">${lo!==null?lo.toFixed(2):'--'}</span></div>
+      <div class="ohlc-cell"><span class="ohlc-lbl">最高</span><span class="ohlc-val ${hi!==null&&y!==null?clsOf(hi-y):''}">${hi!==null?hi.toFixed(2):'--'}</span></div>
+      <div class="ohlc-cell"><span class="ohlc-lbl">最低</span><span class="ohlc-val ${lo!==null&&y!==null?clsOf(lo-y):''}">${lo!==null?lo.toFixed(2):'--'}</span></div>
       <div class="ohlc-cell"><span class="ohlc-lbl">漲停</span><span class="ohlc-val up">${up!==null?up.toFixed(2):'--'}</span></div>
       <div class="ohlc-cell"><span class="ohlc-lbl">跌停</span><span class="ohlc-val dn">${dw!==null?dw.toFixed(2):'--'}</span></div>
     </div>
 
     <div class="ba-wrap">
       <div class="ba-side buy">
-        <div class="ba-head"><span class="label-buy">委買 BID</span><span>量</span></div>
+        <div class="ba-head"><span class="label-buy">委買 BID${isMktOpen()?'':'（收盤快照）'}</span><span>量</span></div>
         ${buyHTML}
       </div>
       <div class="ba-side sell">
-        <div class="ba-head"><span class="label-sell">委賣 ASK</span><span>量</span></div>
+        <div class="ba-head"><span class="label-sell">委賣 ASK${isMktOpen()?'':'（收盤快照）'}</span><span>量</span></div>
         ${sellHTML}
       </div>
     </div>
@@ -3146,7 +3369,7 @@ function cardHTML(code){
     <div class="c-foot">
       <span class="group">
         <span class="c-vol">📊 ${fmtVol(d.v)}</span>
-        ${d.tv?`<span class="c-tv">單筆 ${fmtQty(d.tv)}</span>`:''}
+        ${d.tv?`<span class="c-tv">最後成交量 ${fmtVol(d.tv)}</span>`:''}
       </span>
       <span class="c-time">⏱ ${updateT}</span>
     </div>
@@ -3173,6 +3396,7 @@ function setSort(m){
     b.classList.toggle('active', b.dataset.sort === m);
   });
   renderGrid();
+  if(mode==='browse' && m!=='manual') fetchAllBrowseQuotes();
 }
 
 /* ============================================================
@@ -3214,7 +3438,7 @@ function renderSparkline(code){
       <path class="spark-fill ${trend}" d="${fillD}" />
       <path class="spark-line ${trend}" d="${pathD}" />
     </svg>
-    <span class="spark-hint">${hist.length} pts · 點擊放大</span>`;
+    <span class="spark-hint">${hist.length} 點 · 點擊放大</span>`;
 }
 
 /* ============================================================
@@ -3336,13 +3560,44 @@ function drawChart(code){
     ? `<line class="chart-yline" x1="${padL}" y1="${yOf(y).toFixed(1)}" x2="${padL+innerW}" y2="${yOf(y).toFixed(1)}" />
        <text class="chart-axis" x="${(padL+innerW+2).toFixed(1)}" y="${(yOf(y)+3).toFixed(1)}">昨 ${y.toFixed(2)}</text>`
     : '';
-  wrap.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+  wrap.innerHTML = `<svg id="chartSvg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
     ${grid}
     ${yLine}
     <path class="chart-fill ${trend}" d="${fillD}" />
     <path class="chart-line ${trend}" d="${pathD}" />
     ${xticks}
+    <line id="chartCross" class="chart-cross" y1="${padT}" y2="${padT+innerH}" style="display:none"/>
+    <circle id="chartDot" class="chart-dot" r="4" style="display:none"/>
   </svg>`;
+  // Crosshair: hover / touch shows nearest point time + price
+  const readout=document.getElementById('chartReadout');
+  const qd=quoteInfo?quoteInfo.date:twDateStr();
+  if(readout) readout.textContent=`行情日期 ${qd} · 移動游標查看各時點價格`;
+  const svg=wrap.querySelector('#chartSvg');
+  const cross=wrap.querySelector('#chartCross');
+  const dot=wrap.querySelector('#chartDot');
+  const onMove=ev=>{
+    const pt=(ev.touches&&ev.touches[0])||ev;
+    const rect=svg.getBoundingClientRect();
+    if(!rect.width) return;
+    const vx=(pt.clientX-rect.left)/rect.width*W;
+    const t=tmin+((vx-padL)/innerW)*tspan;
+    let best=hist[0],bd=Infinity;
+    hist.forEach(h=>{ const dd=Math.abs(h.t-t); if(dd<bd){bd=dd;best=h;} });
+    const x=xOf(best.t), yy=yOf(best.p);
+    cross.setAttribute('x1',x); cross.setAttribute('x2',x); cross.style.display='';
+    dot.setAttribute('cx',x); dot.setAttribute('cy',yy); dot.style.display='';
+    const tw=new Date(new Date(best.t).toLocaleString('en-US',{timeZone:'Asia/Taipei'}));
+    const lbl=tw.toLocaleTimeString('zh-TW',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    const pc=(y!==null)?((best.p-y)/y*100):null;
+    if(readout) readout.textContent=`${qd} ${lbl} · ${best.p.toFixed(2)}${pc!==null?`（${pc>=0?'+':''}${pc.toFixed(2)}%）`:''}`;
+  };
+  svg.addEventListener('mousemove',onMove);
+  svg.addEventListener('touchmove',onMove,{passive:true});
+  svg.addEventListener('mouseleave',()=>{
+    cross.style.display='none'; dot.style.display='none';
+    if(readout) readout.textContent=`行情日期 ${qd} · 移動游標查看各時點價格`;
+  });
   // Stats
   const p = last;
   const o = d ? fp(d.o) : null;
@@ -3357,8 +3612,8 @@ function drawChart(code){
     <div class="cs-cell"><span class="cs-lbl">幅度</span><span class="cs-val ${cls}">${pctv!==null?(pctv>=0?'+':'')+pctv.toFixed(2)+'%':'--'}</span></div>
     <div class="cs-cell"><span class="cs-lbl">昨收</span><span class="cs-val">${y!==null?y.toFixed(2):'--'}</span></div>
     <div class="cs-cell"><span class="cs-lbl">開盤</span><span class="cs-val">${o!==null?o.toFixed(2):'--'}</span></div>
-    <div class="cs-cell"><span class="cs-lbl">最高</span><span class="cs-val up">${hi!==null?hi.toFixed(2):'--'}</span></div>
-    <div class="cs-cell"><span class="cs-lbl">最低</span><span class="cs-val dn">${lo!==null?lo.toFixed(2):'--'}</span></div>
+    <div class="cs-cell"><span class="cs-lbl">最高</span><span class="cs-val ${hi!==null&&y!==null?clsOf(hi-y):''}">${hi!==null?hi.toFixed(2):'--'}</span></div>
+    <div class="cs-cell"><span class="cs-lbl">最低</span><span class="cs-val ${lo!==null&&y!==null?clsOf(lo-y):''}">${lo!==null?lo.toFixed(2):'--'}</span></div>
     <div class="cs-cell"><span class="cs-lbl">取樣點</span><span class="cs-val">${hist.length}</span></div>
   `;
 }
@@ -3469,7 +3724,7 @@ async function fetchOneIntl(sym){
       if(typeof price !== 'number' || typeof prev !== 'number') continue;
       const chg = price - prev;
       const pct = prev ? (chg/prev*100) : 0;
-      return {price, prev, chg, pct};
+      return {price, prev, chg, pct, time: meta.regularMarketTime||null};
     }catch(_){}
   }
   return null;
@@ -3572,9 +3827,10 @@ function renderIntl(){
       <span class="intl-name">${s.name}</span>
       <span class="intl-price">${priceStr}</span>
       <span class="intl-pct">${arrow} ${d.pct!=null?(d.pct>=0?'+':'')+d.pct.toFixed(2)+'%':'--'}</span>
+      ${d.time?`<span class="intl-date">${(()=>{const dt=new Date(d.time*1000);return (dt.getMonth()+1)+'/'+dt.getDate();})()}</span>`:''}
     </span>`;
   }).join('');
-  el.innerHTML = chips;
+  el.innerHTML = `<span class="intl-src">國際指數 · Yahoo Finance（最新收盤）</span>` + chips;
 }
 
 /* ============================================================
@@ -3608,6 +3864,7 @@ function tick(){
       doRefresh();
     }
     document.getElementById('countdown').textContent=countdown;
+    document.getElementById('countdownUnit').textContent='s';
   }else{
     if(mktPhase !== 'closed'){
       mktPhase = 'closed';
@@ -3615,7 +3872,8 @@ function tick(){
       // intraday once so charts show the full session, then stop polling.
       if(!closeBackfillDone){ closeBackfillDone = true; backfillAllIntraday(); }
     }
-    document.getElementById('countdown').textContent='–';
+    document.getElementById('countdown').textContent='收盤中，自動更新暫停';
+    document.getElementById('countdownUnit').textContent='';
   }
 }
 
@@ -3640,6 +3898,7 @@ function init(){
   setMode('watch');
   renderStats();
   renderIntl();
+  renderIndex();
 
   // Skeleton ticker
   document.getElementById('ticker').innerHTML=
