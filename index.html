@@ -2403,11 +2403,19 @@ function checkAlerts(){
 /* ============================================================
    FETCH — TWSE MIS
    ============================================================ */
+/* CORS proxies, best first (tested 2026-12-15 against TWSE MIS):
+   corsproxy.link returned valid msgArray JSON reliably; corsproxy.io and
+   allorigins work for some clients but 403/timeout for others, so they stay
+   as later fallbacks. thingproxy.freeboard.io is dead (connection closed)
+   and was removed; codetabs / test.cors.workers.dev / cors.eu.org returned
+   521/429 in testing and are not used. */
 const PROXIES=[
+  u=>`https://corsproxy.link/?url=${encodeURIComponent(u)}`,
   u=>`https://corsproxy.io/?${encodeURIComponent(u)}`,
   u=>`https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
-  u=>`https://thingproxy.freeboard.io/fetch/${u}`,
 ];
+let lastGoodProxy = 0;      // index into PROXIES that last succeeded
+let lastFetchFailAt = 0;    // epoch ms of last total fetch failure (circuit breaker)
 
 async function fetchTWSE(codes){
   // codes: array of code strings
@@ -2422,27 +2430,120 @@ async function fetchTWSE(codes){
 async function fetchTWSEItems(items){
   // items: array of pre-built ex_code.tw strings
   if(!items.length) return null;
+  // Circuit breaker: if every path just failed, don't make each batch and
+  // the index call repeat the full timeout cycle back-to-back. The next
+  // scheduled refresh (10s) retries for real.
+  if(Date.now() - lastFetchFailAt < 8000) return null;
   const exCh = items.join('|');
   const base = `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=${exCh}&json=1&delay=0&_=${Date.now()}`;
 
-  // Direct
-  try{
-    const r=await fetch(base,{signal:AbortSignal.timeout(5000)});
-    if(r.ok){const d=await r.json();if(d.msgArray?.length)return d.msgArray;}
-  }catch(_){}
+  const tryUrl = async (url, timeoutMs) => {
+    const r = await fetch(url, {signal: AbortSignal.timeout(timeoutMs)});
+    if(!r.ok) return null;
+    const d = JSON.parse(await r.text());
+    return (d && d.msgArray && d.msgArray.length) ? d.msgArray : null;
+  };
 
-  // Proxies
-  for(const proxy of PROXIES){
-    try{
-      const r=await fetch(proxy(base),{signal:AbortSignal.timeout(9000)});
-      if(r.ok){
-        const txt=await r.text();
-        const d=JSON.parse(txt);
-        if(d.msgArray?.length)return d.msgArray;
-      }
-    }catch(_){}
+  // Round 1: direct (works only if MIS ever sends CORS headers), then
+  // proxies starting from the one that last worked for this client.
+  // Round 2: after a short backoff, proxies again — transient proxy
+  // rate-limiting often clears within a second or two.
+  for(let round=0; round<2; round++){
+    if(round===1) await new Promise(res=>setTimeout(res, 1200));
+    if(round===0){
+      try{ const d = await tryUrl(base, 4000); if(d) return d; }catch(_){}
+    }
+    const order = PROXIES.map((_,i)=>(lastGoodProxy+i)%PROXIES.length);
+    for(const i of order){
+      try{
+        const d = await tryUrl(PROXIES[i](base), 8000);
+        if(d){ lastGoodProxy = i; return d; }
+      }catch(_){}
+    }
   }
+  lastFetchFailAt = Date.now();
   return null;
+}
+
+/* ============================================================
+   QUOTE CACHE (localStorage) + SAME-ORIGIN SNAPSHOT FALLBACK
+   Live MIS via proxies is the primary source. If every live path
+   fails, render (in order) the last quotes this browser saw, or
+   data.json — a snapshot refreshed by GitHub Actions — always
+   labelled with its date so stale data never looks live.
+   ============================================================ */
+const QUOTE_CACHE_KEY = 'twmkt_quotes_v1';
+let quoteCacheSavedAt = null;   // epoch ms of the localStorage quote cache
+let snapshotInfo = null;        // {generatedAt, quoteDate} when snapshot data is shown
+
+function saveQuoteCache(){
+  try{
+    quoteCacheSavedAt = Date.now();
+    localStorage.setItem(QUOTE_CACHE_KEY, JSON.stringify({
+      savedAt: quoteCacheSavedAt, cache, indexData, quoteInfo,
+    }));
+  }catch(_){}
+}
+function loadQuoteCache(){
+  try{
+    const raw = localStorage.getItem(QUOTE_CACHE_KEY);
+    if(!raw) return false;
+    const d = JSON.parse(raw);
+    if(!d || typeof d.cache !== 'object') return false;
+    cache = d.cache || {};
+    indexData = d.indexData || {};
+    quoteInfo = d.quoteInfo || null;
+    quoteCacheSavedAt = d.savedAt || null;
+    return Object.keys(cache).length > 0;
+  }catch(_){ return false; }
+}
+
+let snapshotPromise = null;
+function fetchSnapshot(){
+  if(!snapshotPromise){
+    snapshotPromise = fetch('data.json', {cache:'no-store', signal:AbortSignal.timeout(8000)})
+      .then(r => r.ok ? r.json() : null)
+      .catch(()=>null);
+  }
+  return snapshotPromise;
+}
+/* Fill any codes we have no quote for from the snapshot. Returns true if
+   snapshot data was used. Existing (live or cached) quotes are kept. */
+async function applySnapshotFallback(codes){
+  const snap = await fetchSnapshot();
+  if(!snap || !snap.items) return false;
+  let used = false;
+  (codes||[]).forEach(c=>{
+    if(!cache[c] && snap.items[c]){ cache[c] = snap.items[c]; used = true; }
+  });
+  ['t00','o00'].forEach(c=>{
+    if(!indexData[c] && snap.indices && snap.indices[c]){ indexData[c] = snap.indices[c]; used = true; }
+  });
+  if(used){
+    snapshotInfo = {generatedAt: snap.generatedAt || null, quoteDate: snap.quoteDate || null};
+    updateQuoteInfo(Object.values(snap.items).slice(0,50));
+  }
+  return used;
+}
+function fmtStamp(ms){
+  if(!ms) return '';
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+}
+function showErrorBanner(kind){
+  const el = document.getElementById('errorBanner');
+  if(!el) return;
+  if(kind === 'none'){ el.style.display='none'; return; }
+  let msg;
+  if(kind === 'snapshot'){
+    msg = `⚠ 即時行情連線失敗，顯示快照資料（行情日期 ${snapshotInfo?.quoteDate || '--'}，快照抓取於 ${fmtStamp(snapshotInfo?.generatedAt ? Date.parse(snapshotInfo.generatedAt) : null) || '--'}）。資料可能不是最新，系統會持續自動重試。`;
+  }else if(kind === 'cache'){
+    msg = `⚠ 無法連線至行情伺服器，顯示本機快取資料（儲存於 ${fmtStamp(quoteCacheSavedAt) || '--'}）。可能原因：CORS 限制或網路問題，系統會持續自動重試。`;
+  }else{
+    msg = '⚠ 無法連線至行情伺服器，且尚無快取資料。可能原因：CORS 限制或網路問題，系統會持續自動重試。';
+  }
+  el.textContent = msg;
+  el.style.display = 'block';
 }
 
 async function doRefresh(){
@@ -2473,7 +2574,7 @@ async function doRefresh(){
   // remember the correction in STOCK_DB so future fetches use the right one.
   const got = new Set(results.map(r => r.c));
   const missing = codes.filter(c => !got.has(c));
-  if(missing.length){
+  if(missing.length && anyOk){
     for(let i=0;i<missing.length;i+=BATCH){
       const batch = missing.slice(i,i+BATCH);
       const swapped = batch.map(c => {
@@ -2492,7 +2593,22 @@ async function doRefresh(){
     }
   }
 
-  document.getElementById('errorBanner').style.display=anyOk?'none':'block';
+  if(anyOk){
+    snapshotInfo = null;
+    showErrorBanner('none');
+  }else{
+    // Every live path failed: fill blanks from the same-origin snapshot,
+    // else keep showing the localStorage cache from a previous visit.
+    const usedSnap = await applySnapshotFallback(codes);
+    if(usedSnap){
+      showErrorBanner('snapshot');
+      if(mode==='watch'){ renderGrid(); renderStats(); }
+      else if(mode==='browse'){ renderBrowseGrid(); }
+      renderTicker(); renderIndex(); renderQuoteDate();
+    }else{
+      showErrorBanner(Object.keys(cache).length ? 'cache' : 'empty');
+    }
+  }
 
   if(results.length){
     results.forEach(item=>{
@@ -2519,6 +2635,7 @@ async function doRefresh(){
     renderTicker();
     updateQuoteInfo(results);
     document.getElementById('lastUpdate').textContent=fmtTime();
+    saveQuoteCache();
   }
   fetchIndex();
 
@@ -3150,6 +3267,9 @@ async function fetchIndex(){
     if(data&&data.length){
       data.forEach(it=>{ indexData[it.c]=it; });
       updateQuoteInfo(data);
+      saveQuoteCache();
+    }else if(!indexData['t00'] || !indexData['o00']){
+      await applySnapshotFallback([]);
     }
   }catch(_){}
   renderIndex();
@@ -3895,10 +4015,13 @@ function init(){
   document.querySelectorAll('.sort-btn').forEach(b=>{
     b.classList.toggle('active', b.dataset.sort === sortMode);
   });
+  const hadQuoteCache = loadQuoteCache();
   setMode('watch');
   renderStats();
   renderIntl();
   renderIndex();
+  renderQuoteDate();
+  if(hadQuoteCache){ renderTicker(); }
 
   // Skeleton ticker
   document.getElementById('ticker').innerHTML=
