@@ -1,0 +1,45 @@
+name: Update quote snapshot (data.json fallback)
+
+# TWSE MIS has no CORS headers, so the page fetches it through public CORS
+# proxies — which rate-limit or die without warning. This job refreshes a
+# same-origin snapshot (data.json) server-side; the page falls back to it,
+# clearly labelled with its quote date, when every live path fails.
+# Cron is UTC; Taipei = UTC+8. Market hours 09:00-13:30 Taipei = 01:00-05:30 UTC.
+on:
+  schedule:
+    - cron: "*/15 1-5 * * 1-5"   # every 15 min during trading hours
+    - cron: "45 5 * * 1-5"       # 13:45 Taipei, just after close
+    - cron: "30 7 * * 1-5"       # 15:30 Taipei, final close snapshot
+    - cron: "0 23 * * 0-4"       # 07:00 Taipei pre-open (previous close)
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths-ignore: ["data.json"]  # snapshot commits must not retrigger this job
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-snapshot
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch TWSE quotes and write data.json
+        run: python3 tools/update-snapshot.py
+
+      - name: Commit snapshot if changed
+        run: |
+          if git diff --quiet -- data.json; then
+            echo "data.json unchanged"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data.json
+          git commit -m "Update quote snapshot data.json"
+          git push
