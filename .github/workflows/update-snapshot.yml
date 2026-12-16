@@ -18,6 +18,7 @@ on:
 
 permissions:
   contents: write
+  actions: write  # dispatch the Pages deploy after a snapshot commit
 
 concurrency:
   group: update-snapshot
@@ -33,9 +34,11 @@ jobs:
         run: python3 tools/update-snapshot.py
 
       - name: Commit snapshot if changed
+        id: commit
         run: |
           if git diff --quiet -- data.json; then
             echo "data.json unchanged"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git config user.name "github-actions[bot]"
@@ -43,3 +46,14 @@ jobs:
           git add data.json
           git commit -m "Update quote snapshot data.json"
           git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      # Commits pushed with GITHUB_TOKEN do not trigger push workflows,
+      # so the Pages deploy never runs for bot snapshot commits and the
+      # live data.json stays stale. workflow_dispatch is the documented
+      # exception, so dispatch the deploy explicitly.
+      - name: Deploy updated snapshot to GitHub Pages
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run jekyll-docker.yml --ref main
