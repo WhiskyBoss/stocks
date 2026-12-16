@@ -7,7 +7,7 @@ name: Update quote snapshot (data.json fallback)
 # Cron is UTC; Taipei = UTC+8. Market hours 09:00-13:30 Taipei = 01:00-05:30 UTC.
 on:
   schedule:
-    - cron: "*/15 1-5 * * 1-5"   # every 15 min during trading hours
+    - cron: "7,22,37,52 1-5 * * 1-5"   # every 15 min during trading hours, off the congested quarter-hours
     - cron: "45 5 * * 1-5"       # 13:45 Taipei, just after close
     - cron: "30 7 * * 1-5"       # 15:30 Taipei, final close snapshot
     - cron: "0 23 * * 0-4"       # 07:00 Taipei pre-open (previous close)
